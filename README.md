@@ -1,6 +1,6 @@
 # Adaptive Dark
 
-[日本語](README.ja.md) · [Send feedback](https://forms.gle/GDChahyEi93FtYqk9) · [Privacy](https://github.com/HugThePenguin/Adaptive-Darkmode-Extention/blob/main/PRIVACY.md)
+[Send feedback](https://forms.gle/GDChahyEi93FtYqk9) · [Privacy](https://github.com/HugThePenguin/Adaptive-Darkmode-Extention/blob/main/PRIVACY.md)
 
 A Manifest V3 extension for Chromium browsers that darkens bright websites, adjusts text contrast and lets you choose a warm, neutral or cool appearance. Rendering and preferences stay in the browser. No runtime dependencies, extension accounts, advertising or analytics.
 
