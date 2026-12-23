@@ -90,7 +90,7 @@ try {
  });
  await page.waitForFunction(()=>document.querySelector('#late-shadow').shadowRoot.querySelector('p').style.getPropertyPriority('background-color')==='important',null,{timeout:12000});
  const shadow=await pair('#late-shadow p');assert.ok(C.luminance(C.parse(shadow.bg))<.15);
- const expected=C.css(C.background([240,210,190,1],18,-100));
+ const expected=C.css(C.background([240,210,190,1]));
  assert.deepEqual(C.parse((await pair('#moving')).bg),C.parse(expected));
  pass('CSSOM-only stylesheet edits and late open shadow roots are still detected');
  await worker.evaluate(()=>chrome.storage.local.set({preferences:{global:{enabled:false}}}));

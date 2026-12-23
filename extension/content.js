@@ -10,16 +10,17 @@
   const selectSheets = new Map();
   const roots = new Set([document]);
   const surfaceCache = new WeakMap();
+  const imageSurfaces = new WeakSet();
   const tiles = new Map();
   let config = C.defaults, hostname = location.hostname, inheritedNative = false;
   let themePalette = C.palette(config.temperature);
   let nativeCanvas = [255, 255, 255, 1];
   let siteBackground = null;
   let state = 'waiting', reason = '', timer = 0, full = true, ready = false;
-  let sequence = 0, lastRun = 0, lastStatus = '', stopped = false;
+  let sequence = 0, lastRun = 0, lastStatus = '';
   let refreshVersion = 0;
   let editDeadline = 0;
-  let composing = false;
+  let composing = null;
   let nativeDecision = null;
   let loadingSheet = null, loadingColors = '', savedPhase, phaseRoot = null;
   function phase(value) {
@@ -80,7 +81,7 @@
     return false;
   }
   const observer = new MutationObserver(changes => {
-    if (disabled() || stopped) return;
+    if (disabled()) return;
     let changed = false;
     let protectCanvas = false;
     const urgent = new Set();
@@ -142,7 +143,7 @@
     }
   });
   function observe() {
-    if (disabled() || stopped) return;
+    if (disabled()) return;
     for (const root of roots) observer.observe(root, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   }
   function parent(e) { return e.assignedSlot || e.parentElement || e.getRootNode().host || null; }
@@ -213,9 +214,10 @@
     const plans = elements.map(e => ({ e, cs: getComputedStyle(e) }));
     for (const { e, cs } of plans) {
       const native = originalColors(e, cs);
-      const data = planStyle(cs, inheritedSurfaces(e), e === document.documentElement, native);
+      const data = planStyle(e, cs, inheritedSurfaces(e), e === document.documentElement, native);
       const r = record(e);
       r.nativeColors = native; r.plan = data.plan; surfaceCache.set(e, data.surfaces);
+      if (data.imageSurface) imageSurfaces.add(e); else imageSurfaces.delete(e);
       apply(e, r);
     }
     if (canvas) guard();
@@ -357,7 +359,11 @@
   }
   function inheritedSurfaces(e) {
     const p = parent(e);
-    return (p && surfaceCache.get(p)) || [C.base(config.brightness, config.temperature)];
+    return surfaceCache.get(p) || {
+      mapped: [C.base(config.brightness, config.temperature)],
+      original: nativeCanvas,
+      control: false
+    };
   }
   function tile(image, cs) {
     if (!image.includes('url(') || image.includes('gradient(')) return false;
@@ -401,19 +407,93 @@
     }
     return result;
   }
-  function planStyle(cs, parents, isRoot = false, native = cs) {
+  function imageLabel(cs, native, image) {
+    if (cs.maskImage !== 'none' || /(?:^|,\s*)text(?:,|$)/.test(cs.backgroundClip)) return true;
+    if (!image) return false;
+    // A CSS sprite can carry artwork or the visible label itself. Image
+    // replacement often hides the equivalent HTML text offscreen.
+    if (parseFloat(cs.textIndent) <= -48 || parseFloat(cs.fontSize) === 0 ||
+      color(native.webkitTextFillColor)?.[3] === 0) return true;
+    const width = parseFloat(cs.width), height = parseFloat(cs.height);
+    return width >= 12 && width <= 160 && height >= 12 && height <= 128 &&
+      (cs.backgroundRepeat === 'no-repeat' || cs.position === 'absolute');
+  }
+  function overPhoto(e, cs, pseudo) {
+    if (cs.position !== 'absolute') return false;
+    // Lazy-loading placeholders are positioned over photos too. A loading
+    // animation can appear later when an image enters the viewport.
+    if (!pseudo && e.hasAttribute('data-rimg-canvas')) return false;
+    if (!pseudo && cs.animationName !== 'none' && !e.childElementCount && !e.textContent.trim()) return false;
+    const container = pseudo ? e : parent(e);
+    const photo = ':scope > img, :scope > picture';
+    return !!(container?.querySelector(photo) || e.offsetParent?.querySelector(photo));
+  }
+  const controlSelector = 'button,input:not([type="hidden"]),select,textarea,[role="button"],[role="switch"],[role="checkbox"],[role="radio"],[role="tab"]';
+  function edges(cs, surfaces, existing = {}) {
+    const plan = {};
+    const edge = c => C.css(C.boundary(c, surfaces.original, surfaces.mapped[0], config, surfaces.control));
+    for (const side of ['border-top', 'border-right', 'border-bottom', 'border-left', 'outline']) {
+      const prop = `${side}-color`;
+      if (prop in existing || cs.getPropertyValue(`${side}-style`) === 'none') continue;
+      const c = color(cs.getPropertyValue(prop));
+      // Lock existing borders, including transparent ones, against bright
+      // hover flashes while keeping their original emphasis.
+      if (c) plan[prop] = edge(c);
+    }
+    if (!('box-shadow' in existing) && cs.boxShadow !== 'none') {
+      plan['box-shadow'] = cs.boxShadow.split(/,(?![^()]*\))/).map(shadow => {
+        const inset = /\binset\b/.test(shadow);
+        return shadow.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, token => {
+          const c = color(token);
+          if (!c) return token;
+          return inset ? edge(c) : C.css(C.background(c, config.brightness, config.temperature));
+        });
+      }).join(',');
+    }
+    return plan;
+  }
+  function planStyle(e, cs, parents, isRoot = false, native = cs, pseudo = false) {
     const plan = {};
     const bg = color(native.backgroundColor) || [0, 0, 0, 0];
-    const mapped = C.background(bg, config.brightness, config.temperature);
+    const original = bg[3] ? C.blend(bg, parents.original) : parents.original;
+    const control = parents.control || e.matches(controlSelector);
+    const image = /\b(?:url|image-set)\(/i.test(cs.backgroundImage);
+    const artwork = !isRoot && e !== document.body && (imageLabel(cs, native, image) ||
+      cs.content.startsWith('url(') || overPhoto(e, cs, pseudo));
+    const strip = image && !artwork && (config.suppressImages || tile(cs.backgroundImage, cs));
+    const inheritsImage = !bg[3] && cs.backgroundImage === 'none' && imageSurfaces.has(pseudo ? e : parent(e));
+    if (artwork || (!isRoot && e !== document.body && ((image && !strip) || inheritsImage))) {
+      // Keep the site's pairing of text, backdrop and any shadow used for
+      // contrast over the image. Explicit colors isolate it from dark parents.
+      plan.color = native.color;
+      plan['-webkit-text-fill-color'] = native.webkitTextFillColor;
+      return { plan, surfaces: { mapped: parents.mapped, original, control }, imageSurface: true };
+    }
+    let mapped = C.background(bg, config.brightness, config.temperature);
+    if (bg[3] > 0 && bg[3] < 1) {
+      // A faint dark overlay on a light row can provide its entire
+      // distinction. Map the visible composite and keep the layer's alpha.
+      const [behind] = parents.mapped;
+      const desired = C.background(original, config.brightness, config.temperature);
+      const alpha = bg[3];
+      mapped = desired.slice(0, 3).map((v, i) => Math.max(0, Math.min(255, (v - behind[i] * (1 - alpha)) / alpha))).concat(alpha);
+    }
+    if (control && bg[3]) {
+      const contrast = C.contrast(bg, parents.original);
+      if (contrast >= 1.12) {
+        const target = 1 + Math.max(.45, Math.min(1.4, (contrast - 1) * .42));
+        mapped = C.separateSurface(mapped, parents.mapped[0], target, 88);
+      }
+    }
     // Lock transparent/none values too. Otherwise a :hover rule introduces a
     // white background/image until the debounced analysis catches up.
     plan['background-color'] = C.css(isRoot && !mapped[3] ? C.base(config.brightness, config.temperature) : mapped);
-    let surfaces = mapped[3] ? parents.map(p => C.blend(mapped, p)) : parents;
+    let surfaces = mapped[3] ? parents.mapped.map(p => C.blend(mapped, p)) : parents.mapped;
     if (isRoot && !mapped[3]) surfaces = [C.base(config.brightness, config.temperature)];
     const gradient = C.gradient(cs.backgroundImage, config.brightness, config.temperature);
     plan['background-image'] = gradient.image;
     if (gradient.colors.length) surfaces = gradient.colors.map(c => C.blend(c, surfaces[0]));
-    if (cs.backgroundImage.includes('url(') && (config.suppressImages || tile(cs.backgroundImage, cs))) {
+    if (strip) {
       plan['background-image'] = 'none';
       if (!mapped[3]) { plan['background-color'] = C.css(C.base(config.brightness, config.temperature)); surfaces = [C.base(config.brightness, config.temperature)]; }
     }
@@ -421,18 +501,8 @@
     if (fg) plan.color = C.css(fg);
     const fill = color(native.webkitTextFillColor);
     if (fill) plan['-webkit-text-fill-color'] = C.css(fill[3] > 0 && cs.backgroundClip !== 'text' ? C.foreground(fill, surfaces, config.contrast, config.temperature) : fill);
-    for (const side of ['top', 'right', 'bottom', 'left']) {
-      const c = color(cs.getPropertyValue(`border-${side}-color`));
-      // Lock dark and transparent visible borders too: a later hover/focus rule
-      // must not expose a bright line between two debounced scans.
-      if (c && cs.getPropertyValue(`border-${side}-style`) !== 'none') {
-        plan[`border-${side}-color`] = C.css(C.parse(themePalette.pageBorder).slice(0, 3).concat(c[3]));
-      }
-    }
-    // Light inset shadows are a common source of white strips in older sites.
-    if (cs.boxShadow !== 'none') plan['box-shadow'] = cs.boxShadow.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, s => {
-      const c = color(s); return c ? C.css(C.background(c, config.brightness, config.temperature)) : s;
-    });
+    const surface = { mapped: surfaces, original, control };
+    Object.assign(plan, edges(cs, surface));
     if (cs.textShadow !== 'none') plan['text-shadow'] = 'none';
     if (cs.transitionDuration.split(',').some(v => parseFloat(v) > 0)) {
       // CSS transitions outrank even inline !important. Suspending our colors
@@ -456,7 +526,7 @@
       }
     }
     if (isRoot) { plan['color-scheme'] = 'dark'; plan['scrollbar-color'] = `${themePalette.scrollbar} ${C.css(C.base(config.brightness, config.temperature))}`; }
-    return { plan, surfaces };
+    return { plan, surfaces: surface };
   }
   function publish() {
     const status = `${state}:${reason}:${siteBackground ? C.css(siteBackground) : ''}`;
@@ -505,18 +575,10 @@
       // them on every pointer crossing wakes unrelated site observers (e.g.
       // auto-scroll on a schedule panel). Only newly exposed decoration needs
       // a plan; ordinary pointer movement performs no attribute writes.
-      const cs = getComputedStyle(e), extra = {};
-      for (const side of ['top', 'right', 'bottom', 'left']) {
-        const prop = `border-${side}-color`;
-        if (!(prop in r.plan) && cs.getPropertyValue(`border-${side}-style`) !== 'none') {
-          const c = color(cs.getPropertyValue(prop));
-          if (c) extra[prop] = C.css(C.parse(themePalette.pageBorder).slice(0, 3).concat(c[3]));
-        }
-      }
-      if (!('box-shadow' in r.plan) && cs.boxShadow !== 'none') extra['box-shadow'] = cs.boxShadow.replace(/rgba?\([^)]*\)|color\([^)]*\)/g, s => {
-        const c = color(s); return c ? C.css(C.background(c, config.brightness, config.temperature)) : s;
-      });
-      if (!('text-shadow' in r.plan) && cs.textShadow !== 'none') extra['text-shadow'] = 'none';
+      const cs = getComputedStyle(e);
+      const surface = surfaceCache.get(e) || inheritedSurfaces(e);
+      const extra = imageSurfaces.has(e) ? {} : edges(cs, surface, r.plan);
+      if (!imageSurfaces.has(e) && !('text-shadow' in r.plan) && cs.textShadow !== 'none') extra['text-shadow'] = 'none';
       const selector = `${e.matches(':hover') ? ':hover' : ':not(:hover)'}${e.matches(':focus-within') ? ':focus-within' : ':not(:focus-within)'}`;
       if (Object.keys(extra).length && !r.interactionRules?.has(selector)) {
         // Conditional CSS lets shadows/decorations disappear on pointer exit,
@@ -530,7 +592,7 @@
         if (pcs.content === 'none' || pcs.content === 'normal') continue;
         const native = { backgroundColor: pcs.backgroundColor, color: pcs.color === cs.color ? r.nativeColors.color : pcs.color,
           webkitTextFillColor: pcs.webkitTextFillColor === cs.webkitTextFillColor ? r.nativeColors.webkitTextFillColor : pcs.webkitTextFillColor };
-        r.pseudo.push({ pseudo, plan: planStyle(pcs, surfaceCache.get(e) || inheritedSurfaces(e), false, native).plan });
+        r.pseudo.push({ pseudo, plan: planStyle(e, pcs, surface, false, native, true).plan });
         changed = true;
       }
     }
@@ -549,7 +611,7 @@
   }
   function run() {
     timer = 0;
-    if (!ready || !document.body || stopped) return;
+    if (!ready || !document.body) return;
     // OFF must restore immediately, before any traversal, color sampling or
     // stylesheet reads. Animated feeds must not keep a disabled renderer busy.
     if (disabled()) { deactivate('off', chrome.i18n.getMessage('reasonOff')); return; }
@@ -565,6 +627,7 @@
         publish(); return;
       }
     }
+    if (composing && !composing.isConnected) composing = null;
     // Keep IME/paste/typing responsive if a stylesheet or a large result list
     // changes at the same time. Small suggestion updates can still run now.
     if (config.enabled && config.mode !== 'off' && (full || pending.length) && (composing || performance.now() < editDeadline)) {
@@ -624,8 +687,9 @@
     for (const e of elements) {
       const cs = getComputedStyle(e);
       const native = scanAll ? { color: cs.color, webkitTextFillColor: cs.webkitTextFillColor, backgroundColor: cs.backgroundColor } : originalColors(e, cs);
-      const data = planStyle(cs, inheritedSurfaces(e), e === document.documentElement, native);
+      const data = planStyle(e, cs, inheritedSurfaces(e), e === document.documentElement, native);
       surfaceCache.set(e, data.surfaces);
+      if (data.imageSurface) imageSurfaces.add(e); else imageSurfaces.delete(e);
       const r = record(e);
       selected.set(e, r);
       r.nativeColors = native;
@@ -634,8 +698,8 @@
         const pcs = getComputedStyle(e, pseudo);
         if (pseudo !== '::placeholder' && (pcs.content === 'none' || pcs.content === 'normal')) continue;
         const pseudoNative = scanAll ? { color: pcs.color, webkitTextFillColor: pcs.webkitTextFillColor, backgroundColor: pcs.backgroundColor } : originalColors(e, pcs);
-        const pd = planStyle(pcs, data.surfaces, false, pseudoNative);
-        if (pseudo === '::placeholder') { pd.plan.opacity = '1'; pd.plan.color = C.css(C.foreground(color(pcs.color) || [160, 160, 160, 1], data.surfaces, config.contrast, config.temperature)); }
+        const pd = planStyle(e, pcs, data.surfaces, false, pseudoNative, true);
+        if (pseudo === '::placeholder') { pd.plan.opacity = '1'; pd.plan.color = C.css(C.foreground(color(pcs.color) || [160, 160, 160, 1], data.surfaces.mapped, config.contrast, config.temperature)); }
         r.pseudo.push({ pseudo, plan: pd.plan });
       }
     }
@@ -649,7 +713,7 @@
   }
   function schedule(forceFull = false) {
     if (forceFull) full = true;
-    if (timer || !ready || stopped || disabled()) return;
+    if (timer || !ready || disabled()) return;
     timer = setTimeout(run, Math.max(70, 280 - (performance.now() - lastRun)));
   }
   function deactivate(nextState, nextReason) {
@@ -657,37 +721,57 @@
     removeGuard(); suspend(); cleanup();
     roots.clear(); roots.add(document);
     pending = []; dirty.clear(); shallow.clear(); interactions.clear(); needsCleanup = false; full = true;
+    composing = null; editDeadline = 0;
     state = nextState; reason = nextReason;
     siteBackground = document.body ? originalSurface(document.body) : null;
     publish();
   }
-  async function refresh() {
+  let retryTimer = 0;
+  function applySettings(next, nextHost, nextNative) {
+    if (ready && nextHost === hostname && nextNative === inheritedNative && JSON.stringify(next) === JSON.stringify(config)) return;
+    config = next; hostname = nextHost;
+    themePalette = C.palette(config.temperature);
+    inheritedNative = nextNative;
+    ready = true;
+    observer.disconnect();
+    if (disabled()) { deactivate('off', chrome.i18n.getMessage('reasonOff')); return; }
+    if (state !== 'native' || config.mode === 'on') { guard(); shield(); }
+    else { removeGuard(); observe(); }
+    schedule(true);
+  }
+  async function refresh(change, attempt = 0) {
     const version = ++refreshVersion;
+    clearTimeout(retryTimer);
+    let next, nextHost = hostname, nextNative = false;
     try {
-      const ctx = await chrome.runtime.sendMessage({ type: 'AD_CONTEXT' });
-      if (version !== refreshVersion) return;
-      const next = C.settings(ctx.settings), nextHost = ctx.hostname || hostname, nextNative = ctx.topNative === true;
-      if (ready && nextHost === hostname && nextNative === inheritedNative && JSON.stringify(next) === JSON.stringify(config)) return;
-      config = next; hostname = nextHost;
-      themePalette = C.palette(config.temperature);
-      inheritedNative = nextNative;
-      ready = true;
-      observer.disconnect();
-      if (disabled()) { deactivate('off', chrome.i18n.getMessage('reasonOff')); return; }
-      if (config.enabled && config.mode !== 'off' && (state !== 'native' || config.mode === 'on')) { guard(); shield(); }
-      else { removeGuard(); observe(); }
-      schedule(true);
+      // Top documents already know their site. Apply the committed snapshot
+      // even while the worker is restarting. Only frames need a parent lookup.
+      if (window === window.top) {
+        const prefs = change ? change.newValue : (await chrome.storage.local.get('preferences')).preferences;
+        nextHost = location.hostname;
+        next = C.effective(prefs, nextHost);
+      } else {
+        const ctx = await chrome.runtime.sendMessage({ type: 'AD_CONTEXT' });
+        if (!ctx?.settings) throw new Error('Missing frame context');
+        next = C.settings(ctx.settings);
+        nextHost = ctx.hostname || hostname;
+        nextNative = ctx.topNative === true;
+      }
     } catch {
       if (version !== refreshVersion) return;
-      stopped = true; observer.disconnect(); clearTimeout(timer); removeGuard(); suspend(); cleanup();
+      // Keep the last working state. Never permanently disable future updates.
+      if (attempt < 3) retryTimer = setTimeout(() => refresh(null, attempt + 1), 150 * 4 ** attempt);
+      else if (!ready) deactivate('off', '');
+      return;
     }
+    if (version === refreshVersion) applySettings(next, nextHost, nextNative);
   }
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type === 'AD_GET_STATUS' && (!message.frameUrl || message.frameUrl === location.href)) reply({ state, reason, hostname, config, siteBackground, elements: records.size });
-    if (message.type === 'AD_RESCAN') { nativeDecision = null; schedule(true); reply({ ok: true }); }
+    if (message.type === 'AD_RESCAN') { nativeDecision = null; refresh(); schedule(true); reply({ ok: true }); }
     if (message.type === 'AD_TOP_NATIVE' && window !== window.top) { inheritedNative = message.native; schedule(true); }
   });
-  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.preferences) refresh(); });
+  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.preferences) refresh(changes.preferences); });
   document.addEventListener('DOMContentLoaded', () => schedule(true), { once: true });
   window.addEventListener('load', () => schedule(true), { once: true });
   window.addEventListener('resize', () => schedule(true), { passive: true });
@@ -717,8 +801,9 @@
     return false;
   }
   for (const event of ['input', 'compositionupdate']) document.addEventListener(event, editing, {capture:true,passive:true});
-  document.addEventListener('compositionstart', e => { if (editing(e)) composing = true; }, {capture:true,passive:true});
-  document.addEventListener('compositionend', e => { composing = false; editing(e); }, {capture:true,passive:true});
+  document.addEventListener('compositionstart', e => { if (editing(e)) composing = eventTarget(e); }, {capture:true,passive:true});
+  document.addEventListener('compositionend', e => { composing = null; editing(e); }, {capture:true,passive:true});
+  document.addEventListener('focusout', e => { if (eventTarget(e) === composing) composing = null; }, true);
   document.addEventListener('keydown', e => {
     if (e.isComposing || e.key.length === 1 || ['Backspace', 'Delete'].includes(e.key)) editing(e);
   }, {capture:true,passive:true});
@@ -735,7 +820,7 @@
   // Poll read-only CSSOM state, rather than rewriting the entire DOM every five
   // seconds. Late open shadow roots are discovered without touching their host.
   setInterval(() => {
-    if (document.hidden || stopped || disabled()) return;
+    if (document.hidden || disabled()) return;
     if (state === 'native') { schedule(); return; }
     const next = stylesheetSignature();
     if (next !== stylesheetState) { stylesheetState = next; schedule(true); }
@@ -743,17 +828,7 @@
       if (e.shadowRoot && !roots.has(e.shadowRoot) && !mediaOwner(e)) { roots.add(e.shadowRoot); dirty.add(e); schedule(); }
     }
   }, 5000);
-  // Apply a fallback before any asynchronous message/storage round trip. A
-  // direct local read can release it sooner when the extension is globally OFF.
+  // Cover the first paint until the initial snapshot arrives.
   guard(); observe();
-  chrome.storage.local.get('preferences').then(({ preferences = {} }) => {
-    if (ready || stopped) return;
-    const initial = C.effective(preferences, window === window.top ? location.hostname : '');
-    config = initial; themePalette = C.palette(config.temperature);
-    observer.disconnect();
-    if (!initial.enabled || initial.mode === 'off') { deactivate('off', chrome.i18n.getMessage('reasonOff')); }
-    else guard(initial);
-    observe();
-  }).catch(() => {});
   refresh();
 })();

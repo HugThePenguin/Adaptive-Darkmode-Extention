@@ -70,7 +70,7 @@ for(const locale of ['en-US','ja-JP']) {
   await page.locator('#siteTheme').click();await waitState('native');
   await popup.waitForFunction(()=>document.getElementById('adjustments').disabled && document.getElementById('status').textContent===chrome.i18n.getMessage('statusNative'));
   assert.equal(await popup.locator('#adjustmentReason').textContent(),messages.disabledNative.message);
-  assert.equal(await worker.evaluate(id=>chrome.action.getBadgeText({tabId:id}),websiteId),messages.badgeAuto.message);
+  assert.equal(await worker.evaluate(id=>chrome.action.getBadgeText({tabId:id}),websiteId),'');
   await capture('native');
   await popup.locator('input[value=on]').check();await waitState('active');await popup.waitForFunction(()=>!document.getElementById('adjustments').disabled);
   await popup.locator('input[value=off]').check();await waitState('off');
@@ -87,7 +87,7 @@ for(const locale of ['en-US','ja-JP']) {
   await render('promo-440x280.png',`<!doctype html><html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0;width:440px;height:280px;background:#201a14;color:#f1e8d7;font-family:"Segoe UI","Yu Gothic UI",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center}img{width:92px;height:92px}h1{font-size:${jp?'30':'34'}px;margin:10px 0 4px;letter-spacing:-.8px}p{font-size:15px;margin:0;color:#d6bf98}.line{height:3px;width:154px;background:linear-gradient(90deg,#e7bb78,#9bbef3);margin-top:21px;border-radius:4px}</style><body><img src="${icon}"><h1>${jp?'やさしいダーク':'Adaptive Dark'}</h1><p>${jp?'好みの暗さと、色の温度に。':'Dark mode, your way.'}</p><div class="line"></div></body></html>`,440,280);
   assert.deepEqual(errors,[]);
   report.push({language,actualLocale:actual,activeHeight:shots.warm.height,nativeHeight:shots.native.height,passed:true});
-  console.log(`PASS ${language}: translated UI, saves, native/off status, accessibility labels, badge, privacy, ${shots.native.height}px pane; store images rendered`);
+  console.log(`PASS ${language}: translated UI, saves, native/off status, accessibility labels, privacy, ${shots.native.height}px pane; store images rendered`);
  } finally {await context.close();}
 }
 await fs.writeFile(path.join(artifacts,'localization-results.json'),JSON.stringify({date:new Date().toISOString(),report},null,2));

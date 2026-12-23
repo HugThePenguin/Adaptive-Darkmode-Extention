@@ -6,8 +6,8 @@ const C = globalThis.ADCore;
 test('malformed storage falls back safely and preserves valid site records', () => {
   for (const value of [null, false, 7, 'invalid', [], { global: null, sites: [] }]) assert.deepEqual(C.effective(value), C.defaults);
   assert.deepEqual(C.settings(null), C.defaults);
-  assert.equal(C.settings({ brightness: null }).brightness, 18);
-  assert.equal(C.settings({ brightness: '' }).brightness, 18);
+  assert.equal(C.settings({ brightness: null }).brightness, 20);
+  assert.equal(C.settings({ brightness: '' }).brightness, 20);
   const invalidNumber = { valueOf: null, toString: null };
   assert.deepEqual(C.settings({ brightness: invalidNumber, contrast: invalidNumber, temperature: invalidNumber }), C.defaults);
   const site = { brightness: 24, mode: 'on' };
@@ -65,7 +65,7 @@ test('gradient stops are darkened without rewriting URLs or dropping alpha', () 
 });
 test('wide-gamut whites and setting validation are supported', () => {
   assert.ok(C.luminance(C.parse('color(display-p3 1 1 1)')) > .99);
-  assert.deepEqual(C.settings({ mode: 'invalid', brightness: 100, contrast: 21 }), { enabled: true, mode: 'auto', brightness: 28, contrast: 4.5, temperature: -100, suppressImages: false });
+  assert.deepEqual(C.settings({ mode: 'invalid', brightness: 100, contrast: 21 }), { enabled: true, mode: 'auto', brightness: 28, contrast: 4.5, temperature: -20, suppressImages: false });
 });
 test('temperature interpolates through neutral and pane colors remain readable', () => {
   for (const temperature of [-100, -50, 0, 50, 100]) {
@@ -78,18 +78,18 @@ test('temperature interpolates through neutral and pane colors remain readable',
     for (const role of ['bg', 'panel', 'selected', 'button', 'hover']) assert.ok(C.contrast(C.parse(palette.text), C.parse(palette[role])) >= 4.5, `${temperature}: ${role}`);
     assert.ok(C.contrast(C.parse(palette.muted), C.parse(palette.bg)) >= 4.5);
   }
-  assert.equal(C.settings({ brightness: 22, contrast: 7, enabled: false }).temperature, -100);
+  assert.equal(C.settings({ brightness: 22, contrast: 7, enabled: false }).temperature, -20);
   assert.equal(C.settings({ temperature: 500 }).temperature, 100);
   assert.equal(C.settings({ temperature: -500 }).temperature, -100);
-  assert.equal(C.settings({ temperature: 'invalid' }).temperature, -100);
+  assert.equal(C.settings({ temperature: 'invalid' }).temperature, -20);
 });
 test('neutral light and dark backgrounds and ordinary text use a warm sepia palette', () => {
   for (const bg of ['#ffffff', '#eeeeee', '#171b22', '#222222', '#181818']) {
-    const mapped = C.background(C.parse(bg), 18);
+    const mapped = C.background(C.parse(bg), 18, -100);
     assert.ok(mapped[0] > mapped[1] && mapped[1] > mapped[2], `${bg}: ${mapped}`);
   }
-  const surface = C.background(C.parse('#fff'), 18);
-  const text = C.foreground(C.parse('#000'), surface);
+  const surface = C.background(C.parse('#fff'), 18, -100);
+  const text = C.foreground(C.parse('#000'), surface, 4.5, -100);
   assert.ok(text[0] > text[1] && text[1] > text[2]);
   assert.ok(C.contrast(text, surface) >= 4.5);
 });

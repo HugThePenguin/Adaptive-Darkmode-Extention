@@ -1,4 +1,11 @@
 {
+  "toggleDarkModeCommand": { "message": "全サイトのダークモードを切り替える" },
+  "shortcutTitle": { "message": "ショートカットキー" },
+  "shortcutExplanation": { "message": "全サイトのON/OFFを切り替えます。ブラウザーの拡張機能ショートカット画面で「やさしいダーク」のキーを割り当ててください。" },
+  "openShortcuts": { "message": "キーを設定" },
+  "assignedShortcut": { "message": "割り当て済み: $KEY$", "placeholders": { "key": { "content": "$1" } } },
+  "unassignedShortcut": { "message": "キーは未設定です" },
+  "openShortcutsFailed": { "message": "ブラウザーの拡張機能一覧から「キーボード ショートカット」を開いてください。" },
   "extensionName": {
     "message": "やさしいダーク — Adaptive Dark"
   },
@@ -91,7 +98,7 @@
     "message": "CSSの背景画像を非表示"
   },
   "imagesExplanation": {
-    "message": "写真を含む背景画像も消えます。商品写真などの通常の画像は保持します。"
+    "message": "CSSで指定された写真や装飾背景を非表示にします。通常の画像や、画像で描かれたラベルは保持します。"
   },
   "rescan": {
     "message": "ページを再解析"
@@ -152,9 +159,6 @@
   },
   "loadFailed": {
     "message": "設定の読み込みに失敗しました"
-  },
-  "badgeAuto": {
-    "message": "自"
   },
   "reasonOff": {
     "message": "設定で停止中"

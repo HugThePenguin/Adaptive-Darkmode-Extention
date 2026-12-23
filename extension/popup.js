@@ -2,11 +2,13 @@
   const $ = id => document.getElementById(id);
   const t = ADI18n.message;
   let tab, hostname = '', settings = ADCore.settings(), queue = Promise.resolve(), saveTimer;
-  let pageState = 'waiting', siteBackground = null, revision = 0, statusVersion = 0;
+  let pageState = 'waiting', siteBackground = null, revision = 0, statusVersion = 0, loadVersion = 0;
   let pending = 0;
   const previewing = new Set();
   async function reloadSettings() {
+    const version = ++loadVersion;
     const stored = await chrome.storage.local.get('preferences');
+    if (version !== loadVersion || pending) return;
     const preferences = ADCore.preferences(stored.preferences);
     const next = ADCore.effective(preferences, hostname);
     for (const key of previewing) next[key] = Number($(key).value);
@@ -67,7 +69,7 @@
     theme(); availability();
   }
   function patch(patch, scope = 'site', reset = false) {
-    pending++;
+    loadVersion++; pending++;
     $('saved').textContent = t('saving');
     queue = queue.catch(() => {}).then(async () => {
       const reply = await chrome.runtime.sendMessage({ type: 'AD_PATCH', hostname, scope, patch, reset });
@@ -100,8 +102,6 @@
   $('reset').addEventListener('click', async () => {
     revision++; pageState = 'waiting'; availability();
     await patch({}, 'site', true);
-    const { preferences = {} } = await chrome.storage.local.get('preferences');
-    settings = ADCore.effective(preferences); render(); await status();
   });
   async function init() {
     try {

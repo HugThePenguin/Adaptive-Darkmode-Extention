@@ -1,4 +1,11 @@
 {
+  "toggleDarkModeCommand": { "message": "Toggle dark mode for all websites" },
+  "shortcutTitle": { "message": "Keyboard shortcut" },
+  "shortcutExplanation": { "message": "Toggle Adaptive Dark for all websites. Assign a key under Adaptive Dark in your browser’s extension shortcuts." },
+  "openShortcuts": { "message": "Configure shortcut" },
+  "assignedShortcut": { "message": "Assigned shortcut: $KEY$", "placeholders": { "key": { "content": "$1" } } },
+  "unassignedShortcut": { "message": "No shortcut assigned" },
+  "openShortcutsFailed": { "message": "Open your browser’s Extensions page and select Keyboard shortcuts." },
   "extensionName": {
     "message": "Adaptive Dark"
   },
@@ -91,7 +98,7 @@
     "message": "Hide CSS background images"
   },
   "imagesExplanation": {
-    "message": "This also hides background photos. Regular images, such as product photos, are kept."
+    "message": "Hide CSS background photos and decorations. Product images and image-based labels are kept."
   },
   "rescan": {
     "message": "Recheck page"
@@ -152,9 +159,6 @@
   },
   "loadFailed": {
     "message": "Could not load settings"
-  },
-  "badgeAuto": {
-    "message": "AUTO"
   },
   "reasonOff": {
     "message": "Stopped by settings"

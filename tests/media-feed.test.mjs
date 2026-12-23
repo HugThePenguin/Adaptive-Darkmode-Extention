@@ -38,6 +38,7 @@ try {
   const clear = page => page.evaluate(() => {performance.clearMarks(); performance.clearMeasures();});
   const summary = page => page.evaluate(() => ({passes: performance.getEntriesByName('ad-pass').map(e => Math.round(e.duration)), collected: performance.getEntriesByName('ad-collect').length}));
   const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="orange"/></svg>');
+  const clip = (await fs.readFile(path.join(root,'tests/fixtures/player.webm'))).toString('base64');
   await context.route('https://media-feed.example.test/**', route => route.fulfill({contentType:'text/html', body:`<!doctype html>
     <style>html,body{margin:0;background:#151515;color:#eee;font:18px sans-serif}html.light,html.light body{background:white;color:black}main{padding:24px}article{padding:6px;border:1px solid #777}shreddit-player,shreddit-player-2{display:block;background:transparent}#light-control{background:linear-gradient(90deg,red,blue);color:white}img{width:160px;height:80px}input{width:400px}</style>
     <main><h1>Image and video feed</h1><shreddit-player id="player"><div id="light-control">Light DOM player overlay</div></shreddit-player><shreddit-player-2 id="alternate"><button>Alternate player</button></shreddit-player-2>
@@ -49,15 +50,13 @@ try {
     host.shadowRoot.querySelector('#play').onclick=()=>{video.paused?video.play():video.pause()};
     seek.oninput=()=>{window.seekEvents=(window.seekEvents||0)+1;if(Number.isFinite(video.duration))video.currentTime=video.duration*Number(seek.value)/100};
     window.prepareVideo=async()=>{
-      const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;
-      const ctx=canvas.getContext('2d'), stream=canvas.captureStream(20), chunks=[];
-      const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
-      const finished=new Promise(resolve=>recorder.onstop=resolve);recorder.ondataavailable=e=>chunks.push(e.data);recorder.start(100);
-      for(let i=0;i<24;i++){ctx.fillStyle=i%2?'orange':'blue';ctx.fillRect(0,0,160,90);await new Promise(resolve=>setTimeout(resolve,50))}
-      recorder.stop();await finished;stream.getTracks().forEach(t=>t.stop());
-      video.src=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));await new Promise(resolve=>video.onloadedmetadata=resolve);
-      // WebM recordings may report Infinity until the browser indexes the end.
-      if(!Number.isFinite(video.duration)){video.currentTime=1e5;await new Promise(resolve=>video.onseeked=resolve);video.currentTime=0;await new Promise(resolve=>video.onseeked=resolve)}
+      // Fixed two-second VP8 sample avoids dependence on headless canvas capture.
+      const loaded=new Promise((resolve,reject)=>{
+        video.onloadedmetadata=resolve;
+        video.onerror=()=>reject(new Error(video.error.message));
+      });
+      video.src='data:video/webm;base64,${clip}';
+      await loaded;
       return {duration:video.duration};
     };
     window.postUpdates=true;
@@ -93,7 +92,10 @@ try {
     await page.waitForFunction(()=>!document.querySelector('#reused-control').hasAttribute('data-ad-rendered'));
     assert.equal(await page.locator('#reused-control').evaluate(e=>e.style.backgroundColor),'red');
     pass('previously painted content is restored when moved into a player');
-    const prepared=await page.evaluate(()=>window.prepareVideo());assert.ok(prepared.duration>0&&Number.isFinite(prepared.duration));
+    const prepared=await page.evaluate(()=>Promise.race([
+      window.prepareVideo(),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error('Video preparation timed out: '+JSON.stringify({ready:video.readyState,error:video.error?.message,duration:video.duration,seeking:video.seeking}))),10000))
+    ]));assert.ok(prepared.duration>0&&Number.isFinite(prepared.duration));
     await page.locator('#player #play').click();await page.waitForTimeout(200);
     const playing=await page.locator('#player video').evaluate(e=>({paused:e.paused,time:e.currentTime}));assert.equal(playing.paused,false);assert.ok(playing.time>0);
     await page.locator('#player #play').click();assert.equal(await page.locator('#player video').evaluate(e=>e.paused),true);

@@ -42,6 +42,12 @@ for (const language of ['en', 'ja']) {
   await wait(async () => (await status(2)).state === 'active', 'content ready');
   const options = await context.newPage(); await options.goto(`chrome-extension://${id}/options.html`);
   await options.waitForFunction(() => !document.getElementById('controls').disabled);
+  assert.equal(await options.locator('#brightness').inputValue(), '20');
+  assert.equal(await options.locator('#temperature').inputValue(), '-20');
+  const warmLabel = await worker.evaluate(() => chrome.i18n.getMessage('warmPercent', '20'));
+  assert.equal(await options.locator('#temperatureValue').textContent(), warmLabel);
+  assert.equal((await status(2)).config.brightness, 20);
+  assert.equal((await status(2)).config.temperature, -20);
   assert.deepEqual(await options.locator('[role=tab]').allTextContents(), [t.settingsTab, 'YouTube']);
   assert.deepEqual((await prefs()).sites['www.youtube.com'], legacy);
   assert.equal(await options.locator('html').getAttribute('lang'), language);

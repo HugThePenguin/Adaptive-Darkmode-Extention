@@ -20,9 +20,12 @@
     "test:http": "node tests/http-router.test.mjs",
     "test:support": "node tests/support.test.mjs",
     "test:media": "node tests/media-feed.test.mjs",
-    "test:ci": "npm test && npm run test:support && npm run test:http && npm run test:loading && npm run test:options && npm run test:performance && npm run test:search && npm run test:scroll && npm run test:native && npm run test:robustness && npm run test:media"
+    "test:labels": "node tests/image-labels.test.mjs",
+    "test:surfaces": "node tests/surface-contrast.test.mjs",
+    "test:ci": "npm test && npm run test:support && npm run test:http && npm run test:loading && npm run test:options && npm run test:performance && npm run test:search && npm run test:scroll && npm run test:native && npm run test:robustness && npm run test:media && npm run test:labels && npm run test:surfaces && npm run test:resume && npm run test:popup",
+    "test:resume": "node tests/resume.test.mjs"
   },
-  "version": "1.6.1",
+  "version": "1.7.0",
   "license": "MIT",
   "description": "Adaptive Dark: local, adjustable dark appearance for Chromium websites.",
   "engines": {

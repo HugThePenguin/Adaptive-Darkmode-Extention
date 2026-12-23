@@ -58,17 +58,16 @@ try {
  pass('user icons load unchanged and requested mode labels are displayed');
  assert.equal(await popup.locator('#brightness').inputValue(),'22');
  assert.equal(await popup.locator('#contrast').inputValue(),'7');
- assert.equal(await popup.locator('#temperature').inputValue(),'-100');
- pass('v1.1 settings retained and default warm temperature adopted');
+ assert.equal(await popup.locator('#temperature').inputValue(),'-20');
+ pass('v1.1 settings retained and the missing temperature defaults to warm 20%');
  const paneBg=()=>popup.locator('body').evaluate(()=>getComputedStyle(document.documentElement).backgroundColor);
  const pageColors=()=>page.locator('.card').evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));
- const warmPane=await paneBg(); const warmPage=await pageColors();
- assert.ok(C.parse(warmPane)[0]>C.parse(warmPane)[2]); assert.ok(C.parse(warmPage.bg)[0]>C.parse(warmPage.bg)[2]);
- await popup.locator('body').screenshot({path:path.join(artifacts,'pane-warm.png')});
+ const defaultPane=await paneBg(); const defaultPage=await pageColors();
+ assert.ok(C.parse(defaultPane)[0]>C.parse(defaultPane)[2]); assert.ok(C.parse(defaultPage.bg)[0]>C.parse(defaultPage.bg)[2]);
  // input previews the pane; change commits the page/site preference.
  await popup.locator('#temperature').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('input',{bubbles:true}));});
  const coolPreview=await paneBg(); assert.ok(C.parse(coolPreview)[0]<C.parse(coolPreview)[2]);
- assert.equal((await status()).config.temperature,-100);
+ assert.equal((await status()).config.temperature,-20);
  await popup.locator('#temperature').evaluate(e=>e.dispatchEvent(new Event('change',{bubbles:true})));
  await page.waitForFunction(()=>{const s=getComputedStyle(document.querySelector('.card'));const v=s.backgroundColor.match(/[\d.]+/g).map(Number);return v[0]<v[2];});
  assert.equal((await status()).config.temperature,100);
@@ -129,11 +128,12 @@ try {
  await options.locator('#enabled').check(); await waitState('active');
  await popup.waitForFunction(()=>!document.getElementById('adjustments').disabled);
  await popup.locator('#reset').click();
- await popup.waitForFunction(()=>document.getElementById('temperature').value==='-100');
+ await popup.waitForFunction(()=>document.getElementById('temperature').value==='-20');
+ assert.equal(await popup.locator('#brightness').inputValue(),'20');
  await waitState('native'); await popup.waitForFunction(()=>document.getElementById('adjustments').disabled);
  await popup.waitForFunction(()=>getComputedStyle(document.documentElement).backgroundColor==='rgb(46, 38, 28)');
  assert.ok(C.parse(await paneBg())[0]>C.parse(await paneBg())[2]);
- pass('global OFF gating and reset return to warm defaults without losing native detection');
+ pass('global OFF gating and reset return to the new defaults without losing native detection');
  const dimensions=await popup.locator('body').boundingBox();
  assert.ok(dimensions.height<=600, `Popup exceeds Chrome's 600px height limit: ${dimensions.height}`);
  const spacing=await popup.locator('.hint').first().evaluate(e=>({line:getComputedStyle(e).lineHeight,font:getComputedStyle(e).fontSize}));

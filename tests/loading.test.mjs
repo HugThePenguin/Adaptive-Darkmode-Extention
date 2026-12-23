@@ -63,11 +63,23 @@ try {
   const input=document.createElement('input');input.id='search';document.body.append(input);
   input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'あ'}));
   const section=document.createElement('section');section.id='new-content';section.className='content';section.innerHTML='<h2>New results</h2><p>Read before the full scan finishes.</p>';document.body.append(section);
-  const colors=[];for(let i=0;i<20;i++){await new Promise(requestAnimationFrame);const s=getComputedStyle(section);colors.push({bg:s.backgroundColor,fg:s.color});}
+  // A new search field can resolve its original style just before the
+  // fallback takes over. Its transition must not keep that white visible.
+  const field = document.createElement('input');
+  field.style.cssText = 'background-color:white;transition:all .2s';
+  const html = document.documentElement;
+  const phase = html.dataset.adPhase;
+  html.dataset.adPhase = 'analyzing';
+  section.append(field);
+  const initial = getComputedStyle(field).backgroundColor;
+  html.dataset.adPhase = phase;
+  const colors=[];for(let i=0;i<20;i++){await new Promise(requestAnimationFrame);const s=getComputedStyle(section);colors.push({bg:s.backgroundColor,fg:s.color,field:getComputedStyle(field).backgroundColor});}
+  if (initial !== 'rgb(255, 255, 255)') throw Error('Fixture never resolved the original white input');
   input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'あ'}));return colors;
  });
  assert.ok(duringInput.every(s => C.luminance(C.parse(s.bg)) < .15 && C.contrast(C.parse(s.fg),C.parse(s.bg)) >= 4.5));
- pass('new results stay dark and readable while IME postpones the full scan', { frames: duringInput.length });
+ assert.ok(duringInput.every(s => C.luminance(C.parse(s.field)) < .15), JSON.stringify(duringInput.map(s => s.field)));
+ pass('new results and transitioning form fields stay dark while IME postpones the full scan', { frames: duringInput.length });
  await page.waitForFunction(() => document.getElementById('new-content').style.getPropertyPriority('background-color') === 'important');
  await prefs({ enabled: false });
  await page.waitForFunction(() => !document.querySelector('style[data-ad-sheet]'));

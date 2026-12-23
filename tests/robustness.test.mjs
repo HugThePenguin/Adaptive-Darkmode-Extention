@@ -22,7 +22,7 @@ try {
   await page.waitForFunction(() => document.querySelector('p').style.getPropertyPriority('background-color') === 'important');
   const options = await context.newPage(); await options.goto(`chrome-extension://${id}/options.html`);
   await options.waitForFunction(() => !document.getElementById('controls').disabled);
-  assert.equal(await options.locator('#brightness').inputValue(), '18');
+  assert.equal(await options.locator('#brightness').inputValue(), '20');
   pass('null storage loads defaults in both the website and options page');
   const patch = value => options.evaluate(value => chrome.runtime.sendMessage({ type: 'AD_PATCH', ...value }), value);
   assert.equal((await patch({ scope: 'global', patch: { temperature: 45 } })).ok, true);
@@ -37,7 +37,7 @@ try {
   assert.equal(preferences.sites['first.example.test'].brightness, 23); assert.equal(preferences.sites['second.example.test'].mode, 'off');
   pass('save repairs malformed storage and concurrent global/site updates retain every change');
   await worker.evaluate(() => chrome.storage.local.set({ preferences: { global: null, sites: { 'robustness.example.test': null, invalid: 'text', broken: [] } } }));
-  await options.waitForFunction(() => document.getElementById('brightness').value === '18');
+  await options.waitForFunction(() => document.getElementById('brightness').value === '20');
   assert.deepEqual(await options.locator('[role=tab]').allTextContents(), [await worker.evaluate(() => chrome.i18n.getMessage('settingsTab'))]);
   pass('invalid site records do not break settings tabs or effective page settings');
   await page.evaluate(() => {

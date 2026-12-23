@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 — 2026-12-23
+
+- Restore darkening when switching back from OFF, including after interrupted extension messaging or a removed IME input.
+- Preserve differences between backgrounds, borders and controls, and keep text overlays and their image-backed labels readable.
+- Prevent white flashes from loading placeholders and transitioning form fields.
+- Default to background brightness 20 and Warm 20%; keep saved preferences.
+- Add a configurable keyboard shortcut for the global toggle, update toolbar status icons, and use square corners in the extension UI.
+
 ## 1.6.1 — 2026-11-09
 
 - Stop DOM observation, queued color passes and stylesheet/shadow discovery while OFF, and restore styles immediately without scanning the feed.

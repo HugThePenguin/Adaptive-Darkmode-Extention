@@ -51,6 +51,7 @@
     $('scopeDescription').textContent = t(selected ? 'siteScopeExplanation' : 'defaultsExplanation');
     $('siteHost').hidden = !selected; $('siteHost').textContent = selected;
     $('globalEnable').hidden = !!selected;
+    $('shortcutSettings').hidden = !!selected;
     $('enabled').checked = settings.enabled;
     document.querySelector(`input[name="mode"][value="${settings.mode}"]`).checked = true;
     for (const key of ['brightness', 'temperature', 'contrast']) $(key).value = settings[key];
@@ -98,6 +99,28 @@
   $('contrast').addEventListener('change', () => { settings.contrast = Number($('contrast').value); theme(); save({ contrast: settings.contrast }); });
   $('suppressImages').addEventListener('change', () => { settings.suppressImages = $('suppressImages').checked; save({ suppressImages: settings.suppressImages }); });
   $('resetSites').addEventListener('click', () => save({}, true));
+  let shortcutRead = 0;
+  async function readShortcut() {
+    const version = ++shortcutRead;
+    try {
+      const commands = await chrome.commands.getAll();
+      if (version !== shortcutRead) return;
+      const shortcut = commands.find(command => command.name === 'toggle-dark-mode')?.shortcut;
+      $('currentShortcut').textContent = shortcut ? t('assignedShortcut', shortcut) : t('unassignedShortcut');
+    } catch {
+      if (version === shortcutRead) $('currentShortcut').textContent = t('loadFailed');
+    }
+  }
+  $('openShortcuts').addEventListener('click', async () => {
+    try {
+      await chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+    } catch {
+      $('currentShortcut').textContent = t('openShortcutsFailed');
+    }
+  });
+  window.addEventListener('focus', readShortcut);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) readShortcut(); });
+  readShortcut();
   $('tabs').addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     const buttons = [...$('tabs').querySelectorAll('[role=tab]')], index = buttons.indexOf(document.activeElement);

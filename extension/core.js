@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const clamp = (n, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, n));
-  const defaults = Object.freeze({ enabled: true, mode: 'auto', contrast: 4.5, brightness: 18, temperature: -100, suppressImages: false });
+  const defaults = Object.freeze({ enabled: true, mode: 'auto', contrast: 4.5, brightness: 20, temperature: -20, suppressImages: false });
   const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
   const number = (value, fallback) => (typeof value === 'number' || (typeof value === 'string' && value.trim())) && Number.isFinite(Number(value)) ? Number(value) : fallback;
   function settings(value = {}) {
@@ -12,7 +12,7 @@
       enabled: value.enabled !== false,
       mode: ['auto', 'on', 'off'].includes(value.mode) ? value.mode : 'auto',
       contrast: [4.5, 7].includes(contrast) ? contrast : 4.5,
-      brightness: clamp(number(value.brightness, 18), 10, 28),
+      brightness: clamp(number(value.brightness, defaults.brightness), 10, 28),
       temperature: clamp(number(value.temperature, defaults.temperature), -100, 100),
       suppressImages: value.suppressImages === true
     };
@@ -37,13 +37,15 @@
     const surfaces = [surface(255), surface(238), surface(215), surface(200)];
     result.bg = css(surfaces[0]); result.panel = css(surfaces[1]);
     result.button = css(surfaces[2]); result.hover = result.selected = css(surfaces[3]);
-    for (const role of ['text', 'muted', 'accent', 'native']) {
-      const seed = parse(result[role]);
-      // Secondary text demonstrates the selected contrast threshold, instead
-      // of starting bright enough that both targets would look identical.
-      if (role === 'muted') for (let i = 0; i < 3; i++) seed[i] *= .8;
-      result[role] = css(foreground(seed, surfaces, config.contrast, config.temperature));
+    for (const role of ['text', 'accent', 'native']) {
+      result[role] = css(foreground(parse(result[role]), surfaces, config.contrast, config.temperature));
     }
+    // Keep secondary text muted while making the contrast preview respond
+    // even when the new gray surfaces are further apart.
+    const muted = parse(result.muted).map((channel, i) => i < 3 ? channel * .8 : channel);
+    const lightest = surfaces.reduce((a, b) => luminance(a) > luminance(b) ? a : b);
+    const readableMuted = separateSurface(muted, lightest, config.contrast + .12, 255);
+    result.muted = css(foreground(readableMuted, surfaces, config.contrast, config.temperature));
     return result;
   }
   // Players own their overlays, progress gradients and shadow-DOM controls.
@@ -53,8 +55,12 @@
   // media, SVG artwork and native select options stay untouched.
   const loadingCSS = token => ['loading', 'active'].map(phase => {
     const root = `html[data-ad-phase="${phase}"]`;
-    return `${root}{background-color:var(--ad-loading-bg,#1a1612)!important;color-scheme:dark!important}` +
-      `${root} body:not([data-ad-rendered="${token}"]),${root} body :where(*):not([data-ad-rendered="${token}"]):not(img,picture,video,audio,canvas,svg,svg *,iframe,object,embed,option,optgroup):not(${mediaSelector}):not(:is(${mediaSelector}) *){background-color:var(--ad-loading-bg,#1a1612)!important;background-image:none!important;color:var(--ad-loading-fg,#eee1cc)!important;-webkit-text-fill-color:var(--ad-loading-fg,#eee1cc)!important}`;
+    const unpainted = `${root} body :where(*):not([data-ad-rendered="${token}"]):not(img,picture,video,audio,canvas,svg,svg *,iframe,object,embed,option,optgroup):not(${mediaSelector}):not(:is(${mediaSelector}) *)`;
+    // A form field's startup transition otherwise outranks the fallback
+    // background, briefly showing the unmodified white field.
+    return `${root}{background-color:var(--ad-loading-bg,#1e1d1c)!important;color-scheme:dark!important}` +
+      `${root} body:not([data-ad-rendered="${token}"]),${unpainted}{background-color:var(--ad-loading-bg,#1e1d1c)!important;background-image:none!important;color:var(--ad-loading-fg,#e8e5e1)!important;-webkit-text-fill-color:var(--ad-loading-fg,#e8e5e1)!important}` +
+      `${unpainted}:where(input,select,textarea){transition-property:none!important}`;
   }).join('\n');
   function parse(input) {
     if (!input) return null;
@@ -113,7 +119,6 @@
       hover: role([93,66,43], [73,73,73], [48,71,106]),
       switch: role([165,118,62], [130,130,130], [88,125,190]),
       native: role([198,207,151], [182,209,183], [151,210,187]),
-      pageBorder: role([77,66,51], [72,72,72], [65,73,85]),
       scrollbar: role([117,99,77], [104,104,104], [89,99,114])
     };
   }
@@ -150,22 +155,35 @@
     result.switch = css(shift(55));
     return result;
   }
-  function background(c, brightness = 18, temperature = defaults.temperature) {
+  function background(c, brightness = defaults.brightness, temperature = defaults.temperature) {
     if (!c || c[3] === 0) return c;
-    const l = luminance(c);
-    const spread = Math.max(...c.slice(0, 3)) - Math.min(...c.slice(0, 3));
-    if (l < .075) {
-      // A light page can contain already-dark panels. Apply the chosen tone too,
-      // while native dark pages are excluded by the content script altogether.
-      const level = c[0] * .2126 + c[1] * .7152 + c[2] * .0722;
-      const tint = spread > 40 ? .12 : 0;
-      const offsets = tone([4, 0, -5], [0, 0, 0], [-4, 0, 5], temperature);
-      return offsets.map((offset, i) => clamp(level + offset + (c[i] - level) * tint, 0, 82)).concat(c[3]);
-    }
-    // Preserve a subtle separation between white cards and gray containers.
-    const neutral = base(brightness + (1 - l) * 16 + 5, temperature);
-    const tint = spread > 24 ? .17 : .025;
-    return neutral.slice(0, 3).map((v, i) => clamp(v + (c[i] - 128) * tint, 0, 82)).concat(c[3]);
+    const gray = 255 * encode(luminance(c));
+    // Pale surfaces need more room than midtones: a white row and a light
+    // gray section header should be clearly distinct after conversion.
+    const lightSurface = brightness + 8 - 45 * Math.expm1((gray - 255) / 35);
+    const level = Math.min(gray, lightSurface);
+    const tinted = base(level, temperature);
+    return tinted.slice(0, 3).map((v, i) => clamp(v + (c[i] - gray) * .23, 0, 88)).concat(c[3]);
+  }
+  function separateSurface(c, backdrop, target, limit) {
+    if (!c[3]) return c;
+    const light = luminance(blend(c, backdrop)), behind = luminance(backdrop);
+    const originalRatio = (Math.max(light, behind) + .05) / (Math.min(light, behind) + .05);
+    if (originalRatio >= target) return c;
+    const required = clamp((behind + .05) * target - .05);
+    const lift = 255 * (encode(required) - encode(light)) / c[3];
+    const lighter = c.slice(0, 3).map(channel => clamp(channel + lift, 0, limit)).concat(c[3]);
+    const newRatio = (luminance(blend(lighter, backdrop)) + .05) / (behind + .05);
+    return newRatio > originalRatio ? lighter : c;
+  }
+  function boundary(c, originalSurface, mappedSurface, config, control = false) {
+    const mapped = background(c, config.brightness, config.temperature);
+    if (!c[3]) return mapped;
+    const strength = contrast(c, originalSurface) - 1;
+    // Faint separators stay subtle. The outline of a control can be the
+    // only thing that indicates where it starts, so give it more contrast.
+    const target = 1 + clamp(strength * (control ? .8 : .55), 0, control ? 2 : 1.4);
+    return separateSurface(mapped, mappedSurface, target, 255);
   }
   function foreground(c, surfaces, target = 4.5, temperature = defaults.temperature) {
     if (!c || c[3] === 0) return c;
@@ -201,5 +219,5 @@
     });
     return { image: mapped, colors };
   }
-  globalThis.ADCore = Object.freeze({ defaults, settings, preferences, effective, appearance, mediaSelector, loadingCSS, parse, luminance, blend, contrast, css, tone, palette, sitePalette, base, background, foreground, gradient });
+  globalThis.ADCore = Object.freeze({ defaults, settings, preferences, effective, appearance, mediaSelector, loadingCSS, parse, luminance, blend, contrast, css, tone, palette, sitePalette, base, background, separateSurface, boundary, foreground, gradient });
 })();
